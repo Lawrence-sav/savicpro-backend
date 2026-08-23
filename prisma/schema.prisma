@@ -1,0 +1,149 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Project {
+  id            Int       @id @default(autoincrement())
+  title         String    @db.VarChar(255)
+  description   String?
+  category      String?   @db.VarChar(100)
+  imageUrl      String?   @map("image_url") @db.VarChar(500)
+  clientName    String?   @map("client_name") @db.VarChar(255)
+  completedDate DateTime? @map("completed_date") @db.Date
+  isFeatured    Boolean?  @default(false) @map("is_featured")
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt     DateTime? @default(now()) @map("updated_at") @db.Timestamp(6)
+
+  @@index([category], map: "idx_projects_category")
+  @@index([isFeatured], map: "idx_projects_featured")
+  @@map("projects")
+}
+
+model AdminUser {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique @db.VarChar(100)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  email        String    @unique @db.VarChar(255)
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+
+  @@map("admin_users")
+}
+
+model Event {
+  id          Int          @id @default(autoincrement())
+  title       String       @db.VarChar(255)
+  description String?
+  venue       String?      @db.VarChar(255)
+  eventDate   DateTime     @map("event_date")
+  posterUrl   String?      @map("poster_url") @db.VarChar(500)
+  status      String       @default("UPCOMING") @db.VarChar(20) // UPCOMING | ONGOING | COMPLETED | CANCELLED
+
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  ticketTiers TicketTier[]
+  orders      Order[]
+
+  @@map("events")
+}
+
+model TicketTier {
+  id        Int        @id @default(autoincrement())
+  eventId   Int        @map("event_id")
+  event     Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  name      String     @db.VarChar(50) // e.g. "Regular", "VIP", "Couples"
+  price     Decimal    @db.Decimal(10, 2)
+  capacity  Int?       // null = unlimited
+
+  attendees Attendee[]
+
+  @@map("ticket_tiers")
+}
+
+model Order {
+  id            Int        @id @default(autoincrement())
+  reference     String     @unique @db.VarChar(100) // sent to Monnify, must be unique
+
+  eventId       Int        @map("event_id")
+  event         Event      @relation(fields: [eventId], references: [id])
+  // No cascade here on purpose: an event with real orders should never be
+  // hard-deleted. Cancel it via Event.status = "CANCELLED" instead.
+
+  buyerName     String     @map("buyer_name") @db.VarChar(255)
+  buyerEmail    String     @map("buyer_email") @db.VarChar(255)
+  buyerPhone    String?    @map("buyer_phone") @db.VarChar(20)
+
+  quantity      Int
+  totalAmount   Decimal    @map("total_amount") @db.Decimal(10, 2)
+  // Computed server-side as the sum of each attendee's ticketTier.price
+  // at order-creation time. Never trust a total sent from the frontend.
+
+  status        String     @default("PENDING") @db.VarChar(20) // PENDING | PAID | FAILED | CANCELLED | EXPIRED
+  paymentMethod String @default("MONNIFY") @db.VarChar(20) // MONNIFY | PAYSTACK | OPAY_TRANSFER
+
+  createdAt     DateTime   @default(now()) @map("created_at")
+  expiresAt     DateTime?  @map("expires_at") // reject webhook if it arrives after this
+
+  attendees     Attendee[]
+  payment       Payment?
+
+  @@index([status])
+  @@map("orders")
+}
+
+model Attendee {
+  id           Int        @id @default(autoincrement())
+
+  orderId      Int        @map("order_id")
+  order        Order      @relation(fields: [orderId], references: [id])
+
+  ticketTierId Int        @map("ticket_tier_id")
+  ticketTier   TicketTier @relation(fields: [ticketTierId], references: [id])
+  // Validate at creation time that ticketTier.eventId === order.eventId
+
+  fullName     String     @map("full_name") @db.VarChar(255)
+  phone        String?    @db.VarChar(20)
+  email        String?    @db.VarChar(255)
+
+  ticket       Ticket?
+
+  @@map("attendees")
+}
+
+model Payment {
+  id                Int       @id @default(autoincrement())
+  orderId           Int       @unique @map("order_id")
+  order             Order     @relation(fields: [orderId], references: [id])
+
+  provider          String    @default("monnify") @db.VarChar(50)
+  transactionRef    String    @unique @map("transaction_ref") @db.VarChar(150)
+  amount            Decimal   @db.Decimal(10, 2)
+  status            String    @default("PENDING") @db.VarChar(20) // PENDING | SUCCESS | FAILED
+  rawWebhookPayload Json?     @map("raw_webhook_payload")
+  paidAt            DateTime? @map("paid_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  @@map("payments")
+}
+
+model Ticket {
+  id          Int       @id @default(autoincrement())
+  attendeeId  Int       @unique @map("attendee_id")
+  attendee    Attendee  @relation(fields: [attendeeId], references: [id])
+
+  ticketCode  String    @unique @map("ticket_code") @db.VarChar(100)
+  qrPayload   String    @map("qr_payload") @db.Text // signed token, not raw data
+  status      String    @default("VALID") @db.VarChar(20) // VALID | USED | CANCELLED
+  usedAt      DateTime? @map("used_at")
+
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("tickets")
+}
