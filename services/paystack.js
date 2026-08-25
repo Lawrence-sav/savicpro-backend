@@ -12,7 +12,7 @@ async function initializeTransaction({ amount, email, reference, callbackUrl }) 
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      amount: Math.round(amount * 100), // Paystack wants kobo
+      amount: Math.round(amount * 100), // kobo
       email,
       reference,
       callback_url: callbackUrl,
