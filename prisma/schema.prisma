@@ -147,3 +147,14 @@ model Ticket {
 
   @@map("tickets")
 }
+
+model ActivityLog {
+  id        Int      @id @default(autoincrement())
+  action    String   @db.VarChar(100) // ORDER_CREATED | PAYMENT_SUCCESS | PAYMENT_FAILED | WEBHOOK_REJECTED | MANUAL_CONFIRM | MANUAL_REJECT
+  reference String?  @db.VarChar(100)
+  detail    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([reference])
+  @@map("activity_logs")
+}

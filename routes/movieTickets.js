@@ -2,7 +2,9 @@ const express = require('express');
 const router = express.Router();
 const prisma = require('../config/database');
 const crypto = require('crypto');
-const { initializeTransaction } = require('../services/monnify');
+const { initializeTransaction: initMonnify } = require('../services/monnify');
+const { initializeTransaction: initPaystack } = require('../services/paystack');
+
 
 const OPAY_DETAILS = {
   accountName: process.env.OPAY_ACCOUNT_NAME,
@@ -144,6 +146,38 @@ router.post('/:reference/pay', async (req, res) => {
     res.json({ checkoutUrl });
   } catch (err) {
     console.error('Monnify init failed:', err);
+    res.status(502).json({ error: 'Could not start payment, please try again' });
+  }
+});
+
+router.post('/:reference/pay', async (req, res) => {
+  const order = await prisma.order.findUnique({ where: { reference: req.params.reference } });
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (order.status !== 'PENDING') return res.status(400).json({ error: 'Order is not pending payment' });
+  if (order.expiresAt && new Date() > order.expiresAt) {
+    return res.status(410).json({ error: 'This order has expired, please start a new one' });
+  }
+
+  try {
+    if (order.paymentMethod === 'PAYSTACK') {
+      const { authorization_url } = await initPaystack({
+        amount: Number(order.totalAmount),
+        email: order.buyerEmail,
+        reference: order.reference,
+        callbackUrl: `${process.env.FRONTEND_URL}/movie-tickets/confirm`,
+      });
+      return res.json({ checkoutUrl: authorization_url });
+    }
+
+    const { checkoutUrl } = await initMonnify({
+      amount: Number(order.totalAmount),
+      customerName: order.buyerName,
+      customerEmail: order.buyerEmail,
+      paymentReference: order.reference,
+    });
+    res.json({ checkoutUrl });
+  } catch (err) {
+    console.error('Payment init failed:', err);
     res.status(502).json({ error: 'Could not start payment, please try again' });
   }
 });
