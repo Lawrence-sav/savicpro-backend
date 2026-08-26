@@ -31,6 +31,11 @@ async function getAccessToken() {
 async function initializeTransaction({ amount, customerName, customerEmail, paymentReference }) {
   const token = await getAccessToken();
 
+  const numAmount = Number(amount);
+  if (!Number.isFinite(numAmount) || numAmount <= 0) {
+    throw new Error('Invalid amount passed to Monnify initializeTransaction');
+  }
+
   const res = await fetch(`${MONNIFY_BASE}/api/v1/merchant/transactions/init-transaction`, {
     method: 'POST',
     headers: {
@@ -38,7 +43,7 @@ async function initializeTransaction({ amount, customerName, customerEmail, paym
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      amount,
+      amount: numAmount,
       customerName,
       customerEmail,
       paymentReference, // this MUST be your Order.reference — the link between Monnify and your DB

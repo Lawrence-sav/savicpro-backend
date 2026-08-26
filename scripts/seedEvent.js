@@ -10,8 +10,9 @@ async function main() {
       status: 'UPCOMING',
       ticketTiers: {
         create: [
-          { name: 'Regular', price: 3000, capacity: 100 },
-          { name: 'VIP', price: 7000, capacity: 30 },
+          { name: 'Regular', price: 1000, capacity: 100 },
+          { name: "Couple's Ticket", price: 5000, capacity: 50 },
+          { name: 'VIP', price: 2000, capacity: 30 },
         ],
       },
     },

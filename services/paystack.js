@@ -5,6 +5,11 @@ const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY;
 const PAYSTACK_BASE = 'https://api.paystack.co';
 
 async function initializeTransaction({ amount, email, reference, callbackUrl }) {
+  const numAmount = Number(amount);
+  if (!Number.isFinite(numAmount) || numAmount <= 0) {
+    throw new Error('Invalid amount passed to Paystack initializeTransaction');
+  }
+
   const res = await fetch(`${PAYSTACK_BASE}/transaction/initialize`, {
     method: 'POST',
     headers: {
@@ -12,7 +17,7 @@ async function initializeTransaction({ amount, email, reference, callbackUrl }) 
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      amount: Math.round(amount * 100), // kobo
+      amount: Math.round(numAmount * 100), // kobo
       email,
       reference,
       callback_url: callbackUrl,

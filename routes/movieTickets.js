@@ -67,10 +67,17 @@ router.post('/', async (req, res) => {
       }
 
       // 5. Calculate total server-side — never trust a client-sent amount
-      const totalAmount = attendees.reduce((sum, a) => {
+      const totalRaw = attendees.reduce((sum, a) => {
         const tier = event.ticketTiers.find(t => t.id === a.ticketTierId);
+        if (!tier) throw new Error(`INVALID_TIER:${a.ticketTierId}`);
         return sum + Number(tier.price);
       }, 0);
+
+      const totalAmount = parseFloat(Number(totalRaw).toFixed(2));
+
+      if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+        throw new Error('INVALID_TOTAL_AMOUNT');
+      }
 
       // 6. Generate a unique reference for Monnify
       const reference = `SVP-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -109,6 +116,7 @@ router.post('/', async (req, res) => {
     if (err.message === 'EVENT_NOT_ON_SALE') return res.status(400).json({ error: 'Tickets are not currently on sale for this event' });
     if (err.message.startsWith('INVALID_TIER')) return res.status(400).json({ error: 'One or more selected ticket tiers are invalid for this event' });
     if (err.message.startsWith('TIER_SOLD_OUT')) return res.status(409).json({ error: err.message.split(':')[1] + ' is sold out' });
+    if (err.message === 'INVALID_TOTAL_AMOUNT') return res.status(400).json({ error: 'Invalid total amount calculated' });
 
     console.error('Order creation failed:', err);
     res.status(500).json({ error: 'Something went wrong creating your order' });
@@ -126,6 +134,7 @@ router.get('/:reference/status', async (req, res) => {
   res.json(order);
 });
 
+// unified pay endpoint — initializes Paystack or Monnify depending on order.paymentMethod
 router.post('/:reference/pay', async (req, res) => {
   const order = await prisma.order.findUnique({ where: { reference: req.params.reference } });
 
@@ -136,32 +145,12 @@ router.post('/:reference/pay', async (req, res) => {
   }
 
   try {
-    const { checkoutUrl } = await initializeTransaction({
-      amount: Number(order.totalAmount),
-      customerName: order.buyerName,
-      customerEmail: order.buyerEmail,
-      paymentReference: order.reference,
-    });
+    const amountNum = Number(order.totalAmount);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) return res.status(400).json({ error: 'INVALID_ORDER_AMOUNT' });
 
-    res.json({ checkoutUrl });
-  } catch (err) {
-    console.error('Monnify init failed:', err);
-    res.status(502).json({ error: 'Could not start payment, please try again' });
-  }
-});
-
-router.post('/:reference/pay', async (req, res) => {
-  const order = await prisma.order.findUnique({ where: { reference: req.params.reference } });
-  if (!order) return res.status(404).json({ error: 'Order not found' });
-  if (order.status !== 'PENDING') return res.status(400).json({ error: 'Order is not pending payment' });
-  if (order.expiresAt && new Date() > order.expiresAt) {
-    return res.status(410).json({ error: 'This order has expired, please start a new one' });
-  }
-
-  try {
     if (order.paymentMethod === 'PAYSTACK') {
       const { authorization_url } = await initPaystack({
-        amount: Number(order.totalAmount),
+        amount: amountNum,
         email: order.buyerEmail,
         reference: order.reference,
         callbackUrl: `${process.env.FRONTEND_URL}/movie-tickets/confirm`,
@@ -170,7 +159,7 @@ router.post('/:reference/pay', async (req, res) => {
     }
 
     const { checkoutUrl } = await initMonnify({
-      amount: Number(order.totalAmount),
+      amount: amountNum,
       customerName: order.buyerName,
       customerEmail: order.buyerEmail,
       paymentReference: order.reference,
