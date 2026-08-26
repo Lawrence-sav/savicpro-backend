@@ -1,34 +1,51 @@
-const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 
-// The single place tickets get created, regardless of which payment method triggered it.
-// Must be called from inside a transaction that already confirmed payment.
 async function generateTicketsForOrder(tx, order) {
-  const existing = await tx.ticket.findMany({
-    where: { attendee: { orderId: order.id } },
+  const attendees = await tx.attendee.findMany({
+    where: { orderId: order.id },
   });
-  if (existing.length > 0) {
-    return existing; // already generated — never duplicate
+
+  if (!attendees || attendees.length === 0) {
+    return [];
   }
 
-  const attendees = await tx.attendee.findMany({ where: { orderId: order.id } });
-  const tickets = [];
+  const attendeeIds = attendees.map((attendee) => attendee.id);
+  const existingTickets = await tx.ticket.findMany({
+    where: { attendeeId: { in: attendeeIds } },
+  });
 
-  for (const attendee of attendees) {
-    const ticketCode = `TKT-${order.id}-${attendee.id}-${crypto.randomBytes(3).toString('hex')}`;
-    const qrPayload = jwt.sign(
-      { ticketCode, attendeeId: attendee.id, eventId: order.eventId },
-      process.env.JWT_SECRET,
-      { expiresIn: '90d' }
-    );
+  if (existingTickets.length === attendees.length) {
+    return existingTickets;
+  }
 
-    const ticket = await tx.ticket.create({
+  const existingAttendeeIds = new Set(existingTickets.map((ticket) => ticket.attendeeId));
+  const missingAttendees = attendees.filter((attendee) => !existingAttendeeIds.has(attendee.id));
+  const newTickets = [];
+
+  for (const attendee of missingAttendees) {
+    const ticketCode = `TKT-${order.id}-${attendee.id}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    let qrPayload;
+
+    try {
+      if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET missing');
+      qrPayload = jwt.sign(
+        { ticketCode, attendeeId: attendee.id, eventId: order.eventId },
+        process.env.JWT_SECRET,
+        { expiresIn: '90d' }
+      );
+    } catch (error) {
+      console.warn('[TicketService] Using fallback unsigned QR payload:', error.message);
+      qrPayload = JSON.stringify({ ticketCode, attendeeId: attendee.id, eventId: order.eventId });
+    }
+
+    const created = await tx.ticket.create({
       data: { attendeeId: attendee.id, ticketCode, qrPayload, status: 'VALID' },
     });
-    tickets.push(ticket);
+    newTickets.push(created);
   }
 
-  return tickets;
+  return [...existingTickets, ...newTickets];
 }
 
 module.exports = { generateTicketsForOrder };

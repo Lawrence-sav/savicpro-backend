@@ -235,7 +235,12 @@ router.get('/:reference/tickets', async (req, res) => {
       })
       .filter(Boolean);
 
-    return res.json({ reference: order.reference, tickets });
+    return res.json({
+      reference: order.reference,
+      tickets,
+      ticketsCount: tickets.length,
+      purchasedQuantity: order.attendees.length,
+    });
   } catch (error) {
     console.error('Error fetching tickets for reference:', error);
     return res.status(500).json({ error: 'Failed to retrieve tickets' });
