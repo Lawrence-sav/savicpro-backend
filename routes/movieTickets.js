@@ -197,5 +197,49 @@ router.post('/:reference/opay/claim', async (req, res) => {
 
   res.json({ message: 'Thanks — your payment is pending verification. You will receive your ticket once confirmed.' });
 });
+router.get('/:reference/tickets', async (req, res) => {
+  try {
+    const { reference } = req.params;
+
+    const order = await prisma.order.findUnique({
+      where: { reference },
+      include: {
+        attendees: {
+          include: { ticket: true },
+        },
+        event: true,
+      },
+    });
+
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found' });
+    }
+
+    if (order.status !== 'PAID') {
+      return res.status(400).json({ error: 'Order has not been marked as PAID yet', status: order.status });
+    }
+
+    const tickets = order.attendees
+      .map((attendee) => {
+        if (!attendee.ticket) return null;
+        return {
+          id: attendee.ticket.id,
+          ticketCode: attendee.ticket.ticketCode,
+          qrPayload: attendee.ticket.qrPayload,
+          status: attendee.ticket.status,
+          createdAt: attendee.ticket.createdAt,
+          attendeeName: attendee.fullName || 'Valued Guest',
+          attendeeEmail: attendee.email,
+          eventTitle: order.event?.title || 'Event Ticket',
+        };
+      })
+      .filter(Boolean);
+
+    return res.json({ reference: order.reference, tickets });
+  } catch (error) {
+    console.error('Error fetching tickets for reference:', error);
+    return res.status(500).json({ error: 'Failed to retrieve tickets' });
+  }
+});
 
 module.exports = router;
