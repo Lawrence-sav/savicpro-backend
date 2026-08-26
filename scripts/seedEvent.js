@@ -2,6 +2,13 @@
 const prisma = require('../config/database');
 
 async function main() {
+  await prisma.ticket.deleteMany();
+  await prisma.attendee.deleteMany();
+  await prisma.payment.deleteMany();
+  await prisma.order.deleteMany();
+  await prisma.ticketTier.deleteMany();
+  await prisma.event.deleteMany();
+
   const event = await prisma.event.create({
     data: {
       title: 'Your Movie Night Title',

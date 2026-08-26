@@ -7,7 +7,7 @@ router.get('/upcoming-featured', async (req, res) => {
   try {
     const event = await prisma.event.findFirst({
       where: { status: 'UPCOMING' },
-      orderBy: { eventDate: 'asc' }, // the soonest upcoming event
+      orderBy: { createdAt: 'desc' },
       include: { ticketTiers: true },
     });
 
